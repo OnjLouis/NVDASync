@@ -115,6 +115,13 @@ namespace NvdaAddonSync
 
     internal sealed class SyncResult
     {
+        public List<AutomaticSyncChange> DeferredAddonChanges { get; private set; }
+
+        public SyncResult()
+        {
+            DeferredAddonChanges = new List<AutomaticSyncChange>();
+        }
+
         public int ComponentsSynced { get; set; }
         public int ComponentsDeferred { get; set; }
         public int FilesCopied { get; set; }
@@ -581,7 +588,8 @@ namespace NvdaAddonSync
             {
                 return false;
             }
-            if (ShouldIgnore(normalizedPath, options))
+            if (ShouldIgnore(normalizedPath, options)
+                || NvdaAddonTransactionGuard.IsTransientAddonPath(normalizedPath))
             {
                 return false;
             }
@@ -615,6 +623,13 @@ namespace NvdaAddonSync
                 if (primaryState.IsPending || targetState.IsPending)
                 {
                     result.ComponentsDeferred++;
+                    foreach (var change in changes)
+                    {
+                        if (GetEnabledAutomaticComponents(primaryFolder, change.FullPath, options).Contains(SyncComponent.Addons))
+                        {
+                            result.DeferredAddonChanges.Add(change);
+                        }
+                    }
                     if (primaryState.IsPending)
                     {
                         Log("Deferred Add-ons from the primary folder: " + primaryState.Reason + ".");

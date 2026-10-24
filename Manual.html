@@ -13,7 +13,7 @@
 </head>
 <body>
 	<h1>NVDA Sync</h1>
-	<p>Current version: 1.6.1.</p>
+	<p>Current version: 1.6.2.</p>
 	<p>NVDA Sync is a portable Windows utility for keeping NVDA folders aligned. Choose one primary NVDA folder and up to five secondary folders. The primary folder is the source of truth; selected components are copied from it to each secondary.</p>
 	<p>The intended use is to keep an installed NVDA profile and one or more portable NVDA copies in step without manually copying add-ons, gestures, dictionaries, profiles, or other configuration files after every update.</p>
 	<p>Keep the complete NVDA Sync folder in a location your Windows account can write to, such as <code>%LOCALAPPDATA%\Programs\NVDASync</code>, Documents, or a portable drive. Do not place this portable build under <code>Program Files</code>. Its settings remain beside the app and its signed updater replaces files in the same folder, so normal use requires a writable location rather than administrator privileges.</p>
@@ -318,12 +318,18 @@
 	</table>
 
 	<h2 id="logs-and-updates">Logs and Updates</h2>
-	<p>NVDA Sync shows run details in the main-window log. Use <strong>Options &gt; Save log</strong> to save the visible output to a chosen text file for support. If <strong>Write rolling log file</strong> is enabled in Preferences, NVDA Sync also writes <code>Logs\NVDASync.log</code> beside the app.</p>
+	<p>NVDA Sync shows run details in the main-window log. New entries preserve your reading position and selected text, and background synchronization does not move keyboard focus to the log. Use Control+End to move to the latest entries when you want to follow new output. Use <strong>Options &gt; Save log</strong> to save the visible output to a chosen text file for support. If <strong>Write rolling log file</strong> is enabled in Preferences, NVDA Sync also writes <code>Logs\NVDASync.log</code> beside the app.</p>
 	<p>Use <strong>Help &gt; Check for updates</strong> or Shift+F1 to check GitHub releases at <a href="https://github.com/OnjLouis/NVDASync">https://github.com/OnjLouis/NVDASync</a>. If a newer release includes a signed ZIP package, NVDA Sync can download it, verify its signature and version, close, replace the files in the current folder while preserving <code>Settings</code>, <code>Logs</code>, and <code>Backups</code>, then restart. Invalid or incomplete packages are rejected before installed files are changed.</p>
 	<p>Use <strong>Preferences &gt; Startup and updates</strong> to choose whether NVDA Sync checks for updates never, at startup, hourly, or daily. New installations check at startup by default so users hear about fixes without opening Preferences first. If <strong>Install updates silently when possible</strong> is enabled, automatic checks can install a newer ZIP release without prompting. Manual update checks still show the normal update dialog.</p>
 	<p>When NVDA Sync starts, it also asks Windows to keep the current executable path promoted in the notification area. This helps the tray icon remain available after portable updates or folder moves.</p>
 
 	<h2 id="changelog">Changelog</h2>
+	<h3>1.6.2</h3>
+	<ul>
+		<li>Preserved the log reading position and text selection as new messages arrive, and stopped background synchronization from moving keyboard focus into the log.</li>
+		<li>Ignored changes inside staged add-on folders before scheduling synchronization. Genuine pending updates still wait safely for NVDA to finish them.</li>
+		<li>Retained only deferred add-on changes for retry after a mixed synchronization, instead of repeatedly checking completed configuration changes and repeating the same pending-update messages.</li>
+	</ul>
 	<h3>1.6.1</h3>
 	<ul>
 		<li>Fixed automatic updates from 1.5.5 failing when the signed 1.6.0 package introduced the factory sounds folder.</li>

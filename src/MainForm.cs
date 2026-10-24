@@ -27,7 +27,7 @@ namespace NvdaAddonSync
         private readonly NotifyIcon trayIcon;
         private readonly ListBox primaryListBox;
         private readonly ListBox secondaryListBox;
-        private readonly TextBox logTextBox;
+        private readonly LogTextBox logTextBox;
         private readonly Button syncButton;
         private readonly Button cancelButton;
         private readonly System.Windows.Forms.Timer updateCheckTimer;
@@ -214,7 +214,7 @@ namespace NvdaAddonSync
             hideButton.Click += delegate { Hide(); };
             actionsPanel.Controls.Add(hideButton);
 
-            logTextBox = new TextBox();
+            logTextBox = new LogTextBox();
             logTextBox.Dock = DockStyle.Fill;
             logTextBox.Multiline = true;
             logTextBox.ReadOnly = true;
@@ -933,7 +933,11 @@ namespace NvdaAddonSync
                 if (outcome.Result.ComponentsDeferred > 0)
                 {
                     automaticErrorRetryAttempts.Remove(outcome.TargetPath);
-                    QueueAutomaticRetryForTarget(outcome.TargetPath, outcome.Changes, outcome.FullReconciliation);
+                    // Other components already completed; retain them only if errors also need retrying.
+                    var retryChanges = outcome.FullReconciliation || outcome.Result.Errors > 0
+                        ? outcome.Changes
+                        : outcome.Result.DeferredAddonChanges;
+                    QueueAutomaticRetryForTarget(outcome.TargetPath, retryChanges, outcome.FullReconciliation);
                     nextDelay = EarlierRetry(nextDelay, PendingTargetAddonRetryMilliseconds);
                     AddLog("Automatic sync will retry " + outcome.TargetPath + " after its NVDA add-on update finishes.");
                     continue;
@@ -1326,7 +1330,7 @@ namespace NvdaAddonSync
         }
         private void FocusLog()
         {
-            if (IsDisposed || !IsHandleCreated || !logTextBox.CanFocus)
+            if (IsDisposed || !IsHandleCreated || !logTextBox.CanFocus || logTextBox.Focused)
             {
                 return;
             }
@@ -1346,7 +1350,10 @@ namespace NvdaAddonSync
             if (syncing)
             {
                 AddLog("Sync already running.");
-                FocusLog();
+                if (!automaticRequest)
+                {
+                    FocusLog();
+                }
                 return;
             }
             syncing = true;
@@ -1504,7 +1511,6 @@ namespace NvdaAddonSync
                         soundService.SyncCompleted(settings.PlayStatusSounds);
                     }
                 }
-                FocusLog();
                 if (HasPendingAutomaticWork() && settings.AutoSync)
                 {
                     var hasNewAllTargetWork = pendingAutomaticChanges.Count > 0 || automaticFullReconciliationQueued;
@@ -1650,7 +1656,7 @@ namespace NvdaAddonSync
                 }
                 return;
             }
-            logTextBox.AppendText(message + Environment.NewLine);
+            logTextBox.AppendLogLine(message);
             if (settings.WriteLogFile)
             {
                 AppendLogFile(message);
