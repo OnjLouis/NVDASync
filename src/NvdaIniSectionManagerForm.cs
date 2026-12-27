@@ -16,6 +16,7 @@ namespace NvdaAddonSync
         private readonly string backupNameExample;
         private readonly ComboBox sourceComboBox;
         private readonly CheckedListBox sectionsListBox;
+        private readonly CheckBox selectAllGestures;
         private readonly ListBox selectedSectionsListBox;
         private readonly TextBox previewTextBox;
         private readonly ComboBox destinationComboBox;
@@ -149,6 +150,12 @@ namespace NvdaAddonSync
                 selectAddonSectionsButton.AccessibleDescription = "Checks non-NVDA sections that cannot be tied to an add-on currently present in the selected NVDA folder.";
                 selectAddonSectionsButton.Click += delegate { SelectOrphanedAddonSections(); };
                 actionsPanel.Controls.Add(selectAddonSectionsButton);
+                ReviewSelection.FocusOnSelectAll(sectionsListBox, selectAddonSectionsButton);
+            }
+            else
+            {
+                selectAllGestures = ReviewSelection.CreateSelectAll(sectionsListBox, "Select all &gestures");
+                actionsPanel.Controls.Add(selectAllGestures);
             }
 
             var deleteButton = new Button();
@@ -360,8 +367,7 @@ namespace NvdaAddonSync
                 currentFolder = folder ?? string.Empty;
                 currentIniPath = string.Empty;
                 sourceComboBox.AccessibleDescription = currentFolder;
-                sectionsListBox.Items.Clear();
-                selectedSectionsListBox.Items.Clear();
+                ClearSections();
                 AddLog("Could not open NVDA data folder: " + ex.Message);
             }
         }
@@ -371,10 +377,20 @@ namespace NvdaAddonSync
             LoadSections(true);
         }
 
-        private void LoadSections(bool selectFirstSection)
+        private void ClearSections()
         {
             sectionsListBox.Items.Clear();
             selectedSectionsListBox.Items.Clear();
+            if (selectAllGestures != null)
+            {
+                selectAllGestures.Checked = false;
+                selectAllGestures.Enabled = false;
+            }
+        }
+
+        private void LoadSections(bool selectFirstSection)
+        {
+            ClearSections();
             previewTextBox.Clear();
             currentParseResult = null;
             logTextBox.Clear();
@@ -389,6 +405,10 @@ namespace NvdaAddonSync
                 foreach (var section in currentParseResult.Sections)
                 {
                     sectionsListBox.Items.Add(section.Name, false);
+                }
+                if (selectAllGestures != null)
+                {
+                    selectAllGestures.Enabled = sectionsListBox.Items.Count > 0;
                 }
                 RefreshSelectedSections();
                 AddLog("Loaded " + sectionsListBox.Items.Count + " section(s) from " + currentIniPath);

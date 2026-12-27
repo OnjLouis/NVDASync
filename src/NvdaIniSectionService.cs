@@ -60,22 +60,9 @@ namespace NvdaAddonSync
         public string ToLogMessage()
         {
             return "Stats for " + Path + ":" + Environment.NewLine +
-                   "Size before edits: " + FormatSize(SizeBefore) + " (" + LinesBefore + " lines)" + Environment.NewLine +
-                   "Size after edits: " + FormatSize(SizeAfter) + " (" + LinesAfter + " lines)" + Environment.NewLine +
+                   "Size before edits: " + DisplaySize.Format(SizeBefore) + " (" + LinesBefore + " lines)" + Environment.NewLine +
+                   "Size after edits: " + DisplaySize.Format(SizeAfter) + " (" + LinesAfter + " lines)" + Environment.NewLine +
                    "Lines removed: " + LinesRemoved;
-        }
-
-        private static string FormatSize(long bytes)
-        {
-            if (bytes < 1024)
-            {
-                return bytes + " bytes";
-            }
-            if (bytes < 1024 * 1024)
-            {
-                return (bytes / 1024.0).ToString("0.#") + " KB";
-            }
-            return (bytes / 1024.0 / 1024.0).ToString("0.##") + " MB";
         }
     }
 

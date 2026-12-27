@@ -140,6 +140,7 @@ namespace NvdaAddonSync
             buttons.Controls.Add(clearButton);
 
             var selectButton = new Button { AutoSize = true, Text = "&Select stale entries" };
+            ReviewSelection.FocusOnSelectAll(itemsListBox, selectButton);
             selectButton.Click += delegate { SelectStaleEntries(); };
             buttons.Controls.Add(selectButton);
 

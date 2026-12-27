@@ -259,7 +259,8 @@ namespace NvdaAddonSync
             foldersMenu.DropDownItems.Add(new ToolStripSeparator());
             foldersMenu.DropDownItems.Add(new ToolStripMenuItem("&Validate settings", null, delegate { ValidateSettings(); FocusLog(); }));
             foldersMenu.DropDownItems.Add(new ToolStripSeparator());
-            var cleanupMenu = new ToolStripMenuItem("Clean up orphaned &INI sections");
+            var cleanupMenu = new ToolStripMenuItem("Clean up &INI sections and voice data");
+            cleanupMenu.DropDownItems.Add(new ToolStripMenuItem("Clean up &synthesizers and voice data...", null, delegate { OpenSynthCleanup(); }));
             cleanupMenu.DropDownItems.Add(new ToolStripMenuItem("Clean up &nvda.ini sections...", null, delegate { OpenIniSectionManager(); }));
             cleanupMenu.DropDownItems.Add(new ToolStripMenuItem("Clean up &gesture sections...", null, delegate { OpenGestureSectionManager(); }));
             foldersMenu.DropDownItems.Add(cleanupMenu);
@@ -1182,6 +1183,14 @@ namespace NvdaAddonSync
             secondaryListBox.Items[index] = profile;
             secondaryListBox.SelectedIndex = index;
             SaveSettingsFromControls();
+        }
+
+        private void OpenSynthCleanup()
+        {
+            using (var dialog = new SynthCleanupForm(GetPrimaryFolder(), GetSecondaryFolders(), () => syncing, AddLog))
+            {
+                dialog.ShowDialog(this);
+            }
         }
 
         private void OpenIniSectionManager()

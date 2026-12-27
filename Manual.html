@@ -13,7 +13,7 @@
 </head>
 <body>
 	<h1>NVDA Sync</h1>
-	<p>Current version: 1.6.3.</p>
+	<p>Current version: 1.7.0.</p>
 	<p>NVDA Sync is a portable Windows utility for keeping NVDA folders aligned. Choose one primary NVDA folder and up to five secondary folders. The primary folder is the source of truth; selected components are copied from it to each secondary.</p>
 	<p>The intended use is to keep an installed NVDA profile and one or more portable NVDA copies in step without manually copying add-ons, gestures, dictionaries, profiles, or other configuration files after every update.</p>
 	<p>Keep the complete NVDA Sync folder in a location your Windows account can write to, such as <code>%LOCALAPPDATA%\Programs\NVDASync</code>, Documents, or a portable drive. Do not place this portable build under <code>Program Files</code>. Its settings remain beside the app and its signed updater replaces files in the same folder, so normal use requires a writable location rather than administrator privileges.</p>
@@ -153,7 +153,14 @@
 	<p>Program-file updates first compare the installed NVDA program folder with the portable target. If nothing differs, no backup is created and no files are touched. They also refuse installed NVDA under Program Files, refuse folder pairs that contain each other, and refuse to update a portable copy while that copy of NVDA is running.</p>
 
 	<h2 id="ini-section-cleanup">INI Section Cleanup</h2>
-	<p>The Folders menu includes <strong>Clean up orphaned INI sections</strong>, with tools for moving, copying, or deleting whole top-level sections from <code>nvda.ini</code> and <code>gestures.ini</code>. The <code>nvda.ini</code> tool is intended for cases where an add-on has been removed but its configuration section is still present. The <code>gestures.ini</code> tool is intended for gesture sections left behind by add-ons or profiles.</p>
+	<p>Open <strong>Folders, Clean up INI sections and voice data, Clean up synthesizers and voice data</strong> with Alt+F, I, S. Choose the primary or a secondary NVDA location. Press Space to check individual items, Alt+D to read details, F1 for help and Alt+M to confirm the move. Nothing starts checked. Changing location or refreshing clears the checks.</p>
+	<p>The confirmation starts on No. Press Tab once to review the selected items in a read-only box, one per line. Use the arrow keys to read them. Press Alt+Y to move them to recovery or Escape to return without moving anything.</p>
+	<p>When cleanup finishes, focus starts on OK. Press Tab to read or copy the full recovery path. Folders are named by date, for example <code>27 December 2026</code>. Another cleanup on the same day gets a separate folder named <code>27 December 2026 (2)</code>.</p>
+	<p>From the items list, press Ctrl+A then Space to check or clear all settings and voice folders in this location. Alt+A toggles Select all directly. Alt+I returns to the list. The gesture cleanup list also supports Ctrl+A then Space for all sections. In the main INI and pending add-on lists, Ctrl+A focuses the existing button for selecting orphaned sections or stale entries. Press Space to apply that selection. Always review the result before proceeding.</p>
+	<p>Review each suggestion. NVDA Sync checks the selected location for installed drivers, including disabled add-ons, and protects built-in synthesizers and those selected in the main configuration or named profiles. It may miss a driver registered under a different name. A settings entry covers only that synthesizer under <code>[speech]</code> in <code>nvda.ini</code>, including nested voice settings. Changing a live INI requires a separate confirmation to close and reopen NVDA. If you sync the INI, the primary can overwrite secondary settings.</p>
+	<p>Folder entries cover entire Dengjen and Orpheus Reborn data folders with a <code>voices</code> subfolder. Review any custom models and dictionaries before proceeding. Moving just a folder leaves the INI alone and does not restart NVDA. If an entire recognised store is absent from the primary, stale-file cleanup leaves secondary copies alone. Review them separately. When a primary store still exists, sync can copy it back to a secondary.</p>
+	<p>Alt+O opens the recovery folder. Each operation has a dated subfolder under <code>NVDA Sync Recovery</code> beside the configuration folder, inside <code>Backups</code> for portable userConfig locations. Moving folders on the same drive does not free space. To undo, pause automatic sync, close the affected NVDA copy and move the folders back. To restore settings, save a copy of your current INI before replacing it with the original <code>nvda.ini</code> from recovery. This also reverses later INI changes. Restart NVDA, verify your settings and resume sync. Only delete recovery copies to reclaim space when sure you no longer need them.</p>
+	<p>The other two tools in this submenu move, copy or delete whole top-level sections from <code>nvda.ini</code> and <code>gestures.ini</code>, including sections left by removed add-ons.</p>
 	<p>Choose the NVDA data folder to inspect. The <code>nvda.ini</code> tool lists top-level sections such as <code>[addonName]</code>; nested subsections such as <code>[[profile]]</code> remain attached to their parent section and are moved or deleted with it. The <code>gestures.ini</code> file uses flat top-level sections only, so each listed section is handled as a single block.</p>
 	<p>The <strong>Selected sections</strong> list contains only the sections currently checked for the next operation. Move through that shorter list to review the pending selection; its highlighted entry is shown in the preview without moving the selection in <strong>Found sections</strong>. Changing a checkbox in <strong>Found sections</strong> updates the selected list immediately.</p>
 	<p>In the <code>nvda.ini</code> tool, choose <strong>Select orphaned add-on sections</strong> to replace the current checks with possible leftovers from removed add-ons. NVDA Sync examines the add-ons currently present in the selected NVDA data folder, including their manifests, folder names, and source. Known NVDA sections and sections belonging to current add-ons remain unchecked. A checked section is a non-core section that could not be tied to a current add-on, so always review it before deleting, copying, or moving it. If NVDA Sync cannot inspect the current add-ons completely, it selects nothing instead of making an unsafe guess.</p>
@@ -324,6 +331,11 @@
 	<p>When NVDA Sync starts, it also asks Windows to keep the current executable path promoted in the notification area. This helps the tray icon remain available after portable updates or folder moves.</p>
 
 	<h2 id="changelog">Changelog</h2>
+	<h3>1.7.0</h3>
+	<ul>
+		<li>Added separate, recoverable cleanup of old synthesizer settings and recognised voice data. Removing an entire recognised store from one profile leaves secondary copies available for review.</li>
+		<li>Kept Orpheus Native and Classic updater work folders and update-check files local while continuing to sync ordinary settings and voices.</li>
+	</ul>
 	<h3>1.6.3</h3>
 	<ul>
 		<li>Stopped Phonon and other add-on downloads in NVDA's <code>updates</code> folder from triggering repeated syncs or being copied to secondary profiles.</li>

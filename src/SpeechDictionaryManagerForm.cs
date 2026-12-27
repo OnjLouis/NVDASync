@@ -104,6 +104,17 @@ namespace NvdaAddonSync
             entriesListView.FullRowSelect = true;
             entriesListView.HideSelection = false;
             entriesListView.MultiSelect = true;
+            entriesListView.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyData == (Keys.Control | Keys.A))
+                {
+                    e.SuppressKeyPress = true;
+                    foreach (ListViewItem item in entriesListView.Items)
+                    {
+                        item.Selected = true;
+                    }
+                }
+            };
             entriesListView.AccessibleName = "Speech dictionary entries";
             entriesListView.Columns.Add("Pattern", 180);
             entriesListView.Columns.Add("Replacement", 180);

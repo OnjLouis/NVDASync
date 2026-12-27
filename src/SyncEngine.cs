@@ -201,8 +201,7 @@ namespace NvdaAddonSync
                 {
                     return NvdaAddonTransactionStatus.Pending(
                         "NVDA add-on transaction state could not be verified in " + configFolder
-                        + ": \"" + stateFile + "\" is " + stateInfo.Length
-                        + " bytes; the safety limit is " + MaximumStateFileBytes + " bytes");
+                        + ": \"" + stateFile + "\" exceeds the safety limit of " + DisplaySize.Format(MaximumStateFileBytes));
                 }
 
                 string json;
@@ -429,7 +428,9 @@ namespace NvdaAddonSync
             "profileTriggers.ini",
             "addonsState.json",
             "addonsState.pickle",
-            "addonsState.pickle.bak"
+            "addonsState.pickle.bak",
+            "orpheusNativeWebUpdate.json",
+            "orpheusClassicWebUpdate.json"
         };
 
         private static readonly HashSet<string> ReservedRootConfigDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -689,15 +690,16 @@ namespace NvdaAddonSync
                         continue;
                     }
                     Directory.CreateDirectory(targetPath);
-                    CopyChangedFiles(change.FullPath, targetPath, result, options, component == SyncComponent.Addons);
+                    var preserveUpdater = IsOrpheusDataFolder(relativePath);
+                    CopyChangedFiles(change.FullPath, targetPath, result, options, component == SyncComponent.Addons, preserveUpdater);
                     if (options.DeleteStaleItems)
                     {
-                        DeleteStaleEntries(change.FullPath, targetPath, result, options, component == SyncComponent.Addons);
+                        DeleteStaleEntries(change.FullPath, targetPath, result, options, component == SyncComponent.Addons, preserveUpdater);
                     }
                     touchedComponents.Add(component.Id);
                     continue;
                 }
-                if (!options.DeleteStaleItems)
+                if (!options.DeleteStaleItems || MissingVoiceStore(primaryFolder, relativePath))
                 {
                     continue;
                 }
@@ -708,7 +710,7 @@ namespace NvdaAddonSync
                 }
                 else if (Directory.Exists(targetPath))
                 {
-                    DeleteDirectory(targetFolder, targetPath, result, true);
+                    RemoveStaleFolder(targetFolder, relativePath, change.FullPath, result, options);
                     touchedComponents.Add(component.Id);
                 }
             }
@@ -811,6 +813,7 @@ namespace NvdaAddonSync
             }
             if (ReservedRootConfigDirectories.Contains(rootName)
                 || MachineLocalRootDirectories.Contains(rootName)
+                || (parts.Length > 1 && IsOrpheusDataFolder(rootName) && IsUpdaterFolder(parts[1]))
                 || ReservedRootConfigFiles.Contains(rootName))
             {
                 return components;
@@ -1059,10 +1062,11 @@ namespace NvdaAddonSync
                 }
                 var targetDirectory = Path.Combine(targetFolder, name);
                 Directory.CreateDirectory(targetDirectory);
-                CopyChangedFiles(sourceDirectory, targetDirectory, result, options, false);
+                var preserveUpdater = IsOrpheusDataFolder(name);
+                CopyChangedFiles(sourceDirectory, targetDirectory, result, options, false, preserveUpdater);
                 if (options.DeleteStaleItems)
                 {
-                    DeleteStaleEntries(sourceDirectory, targetDirectory, result, options, false);
+                    DeleteStaleEntries(sourceDirectory, targetDirectory, result, options, false, preserveUpdater);
                 }
             }
             if (options.DeleteStaleItems)
@@ -1076,9 +1080,9 @@ namespace NvdaAddonSync
                         continue;
                     }
                     var sourceDirectory = Path.Combine(primaryFolder, name);
-                    if (!Directory.Exists(sourceDirectory))
+                    if (!Directory.Exists(sourceDirectory) && !SynthCleanupService.IsVoiceStore(name))
                     {
-                        DeleteDirectory(targetFolder, targetDirectory, result, true);
+                        RemoveStaleFolder(targetFolder, name, sourceDirectory, result, options);
                     }
                 }
             }
@@ -1262,9 +1266,79 @@ namespace NvdaAddonSync
             return possibleChild.StartsWith(parent, StringComparison.OrdinalIgnoreCase);
         }
 
-        private void CopyChangedFiles(string primaryFolder, string targetFolder, SyncResult result, SyncOptions options, bool protectAddonTransactions)
+        // Moving a voice store out of one profile can also generate child deletion events.
+        private static bool MissingVoiceStore(string primaryFolder, string relativePath)
         {
-            foreach (var sourceFile in Directory.EnumerateFiles(primaryFolder, "*", SearchOption.AllDirectories))
+            var name = relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+            return SynthCleanupService.IsVoiceStore(name) && !Directory.Exists(Path.Combine(primaryFolder, name));
+        }
+
+        private static bool IsOrpheusDataFolder(string relativePath)
+        {
+            relativePath = relativePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(relativePath, "orpheusNative", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(relativePath, "orpheusClassic", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsUpdaterFolder(string name)
+        {
+            return string.Equals(name, "webUpdater", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void RemoveStaleFolder(string targetFolder, string relativePath, string sourcePath, SyncResult result, SyncOptions options)
+        {
+            var targetPath = Path.Combine(targetFolder, relativePath);
+            if (IsOrpheusDataFolder(relativePath) && Directory.Exists(Path.Combine(targetPath, "webUpdater")))
+            {
+                DeleteStaleEntries(sourcePath, targetPath, result, options, false, true);
+                return;
+            }
+            DeleteDirectory(targetFolder, targetPath, result, true);
+        }
+
+        // Never enter a live transaction, even when a parent folder is reconciled or deleted.
+        private static IEnumerable<string> EnumerateSyncPaths(string root, bool directories, bool preserveUpdater)
+        {
+            Func<string, string, SearchOption, IEnumerable<string>> enumerate = Directory.EnumerateFiles;
+            if (directories)
+            {
+                enumerate = Directory.EnumerateDirectories;
+            }
+            if (!preserveUpdater)
+            {
+                foreach (var path in enumerate(root, "*", SearchOption.AllDirectories))
+                {
+                    yield return path;
+                }
+                yield break;
+            }
+            if (!directories)
+            {
+                foreach (var file in Directory.EnumerateFiles(root))
+                {
+                    yield return file;
+                }
+            }
+            foreach (var child in Directory.EnumerateDirectories(root))
+            {
+                if (IsUpdaterFolder(Path.GetFileName(child)))
+                {
+                    continue;
+                }
+                if (directories)
+                {
+                    yield return child;
+                }
+                foreach (var path in enumerate(child, "*", SearchOption.AllDirectories))
+                {
+                    yield return path;
+                }
+            }
+        }
+
+        private void CopyChangedFiles(string primaryFolder, string targetFolder, SyncResult result, SyncOptions options, bool protectAddonTransactions, bool preserveUpdater = false)
+        {
+            foreach (var sourceFile in EnumerateSyncPaths(primaryFolder, false, preserveUpdater))
             {
                 options.CancellationToken.ThrowIfCancellationRequested();
                 if (protectAddonTransactions && NvdaAddonTransactionGuard.IsTransientAddonPath(sourceFile))
@@ -1310,9 +1384,9 @@ namespace NvdaAddonSync
             }
         }
 
-        private void DeleteStaleEntries(string primaryFolder, string targetFolder, SyncResult result, SyncOptions options, bool protectAddonTransactions)
+        private void DeleteStaleEntries(string primaryFolder, string targetFolder, SyncResult result, SyncOptions options, bool protectAddonTransactions, bool preserveUpdater = false)
         {
-            foreach (var targetFile in Directory.EnumerateFiles(targetFolder, "*", SearchOption.AllDirectories))
+            foreach (var targetFile in EnumerateSyncPaths(targetFolder, false, preserveUpdater))
             {
                 options.CancellationToken.ThrowIfCancellationRequested();
                 if (protectAddonTransactions && NvdaAddonTransactionGuard.IsTransientAddonPath(targetFile))
@@ -1334,7 +1408,7 @@ namespace NvdaAddonSync
                 DeleteFile(targetFolder, targetFile, result);
             }
 
-            var directories = new List<string>(Directory.EnumerateDirectories(targetFolder, "*", SearchOption.AllDirectories));
+            var directories = new List<string>(EnumerateSyncPaths(targetFolder, true, preserveUpdater));
             directories.Sort((a, b) => b.Length.CompareTo(a.Length));
             foreach (var targetDirectory in directories)
             {
