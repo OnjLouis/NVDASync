@@ -1438,6 +1438,7 @@ namespace NvdaAddonSync
                                 total.ComponentsSynced += programResult.TargetsUpdated;
                                 total.FilesCopied += programResult.FilesAdded + programResult.FilesReplaced;
                                 total.FilesSkipped += programResult.FilesSkipped;
+                                total.ItemsIgnored += programResult.PathsExcluded;
                                 total.ItemsDeleted += programResult.FilesDeleted + programResult.DirectoriesDeleted;
                                 total.UnavailableTargets += programResult.UnavailableTargets;
                                 total.Errors += programResult.Errors;

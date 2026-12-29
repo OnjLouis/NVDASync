@@ -18,6 +18,7 @@ namespace NvdaAddonSync
         public int FilesSkipped { get; set; }
         public int FilesDeleted { get; set; }
         public int DirectoriesDeleted { get; set; }
+        public int PathsExcluded { get; set; }
         public int UnavailableTargets { get; set; }
         public int Errors { get; set; }
     }
@@ -93,16 +94,19 @@ namespace NvdaAddonSync
                     throw new InvalidOperationException("Close the portable NVDA copy before updating its program files: " + targetRoot);
                 }
 
-                if (!HasProgramChanges(sourceProgramFolder, targetRoot, cancellationToken))
+                var plan = new ProgramUpdatePlan();
+                ScanFolder(new DirectoryInfo(sourceProgramFolder), new DirectoryInfo(targetRoot),
+                    string.Empty, plan, result, cancellationToken);
+                if (plan.Copy.Count == 0 && plan.Delete.Count == 0)
                 {
-                    Log("Portable NVDA program files already up to date in " + targetRoot);
+                    Log("No portable NVDA program changes found in the files checked in " + targetRoot);
                     return result;
                 }
 
                 Log("Updating portable NVDA program files in " + targetRoot);
                 if (createBackup)
                 {
-                    var backupPath = CreateProgramBackup(targetRoot, cancellationToken);
+                    var backupPath = CreateProgramBackup(targetRoot, plan, cancellationToken);
                     result.BackupsCreated++;
                     Log("Created program-file backup " + backupPath);
                 }
@@ -111,9 +115,9 @@ namespace NvdaAddonSync
                     Log("Program-file backup skipped by setting.");
                 }
 
-                CopyProgramFiles(sourceProgramFolder, targetRoot, result, cancellationToken);
-                DeleteStaleProgramFiles(sourceProgramFolder, targetRoot, result, cancellationToken);
-                DeleteEmptyProgramDirectories(sourceProgramFolder, targetRoot, result, cancellationToken);
+                CopyProgramFiles(sourceProgramFolder, targetRoot, plan, result, cancellationToken);
+                DeleteStaleProgramFiles(targetRoot, plan, result, cancellationToken);
+                DeleteEmptyProgramDirectories(targetRoot, plan, result, cancellationToken);
                 result.TargetsUpdated++;
             }
             catch (DirectoryNotFoundException ex)
@@ -180,38 +184,98 @@ namespace NvdaAddonSync
         }
 
 
-        private static bool HasProgramChanges(string sourceRoot, string targetRoot, CancellationToken cancellationToken)
+        private sealed class ProgramUpdatePlan
         {
-            foreach (var sourceFile in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+            public readonly List<string> Backup = new List<string>();
+            public readonly List<string> Copy = new List<string>();
+            public readonly List<string> Delete = new List<string>();
+            public readonly List<string> ObsoleteFolders = new List<string>();
+        }
+
+        private static bool IsSystemConfig(string relative)
+        {
+            return relative.Equals("systemConfig", StringComparison.OrdinalIgnoreCase) ||
+                relative.StartsWith(@"systemConfig\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAddonCache(string relative)
+        {
+            return relative.StartsWith(@"systemConfig\addons\", StringComparison.OrdinalIgnoreCase) &&
+                Path.GetFileName(relative).Equals(".cache", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static Dictionary<string, FileSystemInfo> ReadFolder(DirectoryInfo folder)
+        {
+            var entries = new Dictionary<string, FileSystemInfo>(StringComparer.OrdinalIgnoreCase);
+            if (folder != null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (IsProtectedRootPath(sourceRoot, sourceFile))
+                foreach (var entry in folder.GetFileSystemInfos())
                 {
-                    continue;
+                    entries.Add(entry.Name, entry);
                 }
-                var relative = GetRelativePath(sourceRoot, sourceFile);
-                if (NeedsCopy(sourceFile, Path.Combine(targetRoot, relative)))
-                {
-                    return true;
-                }
+            }
+            return entries;
+        }
+
+        // Only a successful listing of both sides can prove that a portable file is stale.
+        // A null folder means the parent was listed and this child did not exist.
+        private static void ScanFolder(DirectoryInfo source, DirectoryInfo target, string relative,
+            ProgramUpdatePlan plan, PortableNvdaUpdateResult result, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Dictionary<string, FileSystemInfo> installed;
+            Dictionary<string, FileSystemInfo> portable;
+            try
+            {
+                installed = ReadFolder(source);
+                portable = ReadFolder(target);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                if (!IsSystemConfig(relative)) throw;
+                result.PathsExcluded++;
+                Log("Skipped restricted program folder on both sides: " + relative);
+                return;
             }
 
-            foreach (var targetFile in Directory.EnumerateFiles(targetRoot, "*", SearchOption.AllDirectories))
+            var names = new HashSet<string>(installed.Keys, StringComparer.OrdinalIgnoreCase);
+            names.UnionWith(portable.Keys);
+            foreach (var name in names)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (IsProtectedRootPath(targetRoot, targetFile))
+                if (relative.Length == 0 && ProtectedRootFolders.Contains(name)) continue;
+                var path = Path.Combine(relative, name);
+                FileSystemInfo left, right;
+                installed.TryGetValue(name, out left);
+                portable.TryGetValue(name, out right);
+                if (left is DirectoryInfo || right is DirectoryInfo)
                 {
+                    if (IsAddonCache(path) || IsDirectoryLink(left) || IsDirectoryLink(right))
+                    {
+                        result.PathsExcluded++;
+                        Log("Skipped program cache or linked folder on both sides: " + path);
+                        continue;
+                    }
+                    if (left is FileInfo || right is FileInfo)
+                        throw new IOException("A program file and folder have the same name: " + path);
+                    ScanFolder((DirectoryInfo)left, (DirectoryInfo)right, path, plan, result, cancellationToken);
                     continue;
                 }
-                var relative = GetRelativePath(targetRoot, targetFile);
-                if (!File.Exists(Path.Combine(sourceRoot, relative)))
-                {
-                    return true;
-                }
+
+                if (right != null) plan.Backup.Add(path);
+                if (left == null) plan.Delete.Add(path);
+                else if (right == null || NeedsCopy(left.FullName, right.FullName)) plan.Copy.Add(path);
+                else result.FilesSkipped++;
             }
-            return false;
+            if (source == null) plan.ObsoleteFolders.Add(relative);
         }
-        private static string CreateProgramBackup(string targetRoot, CancellationToken cancellationToken)
+
+        private static bool IsDirectoryLink(FileSystemInfo entry)
+        {
+            return entry is DirectoryInfo && (entry.Attributes & FileAttributes.ReparsePoint) != 0;
+        }
+
+        private static string CreateProgramBackup(string targetRoot, ProgramUpdatePlan plan, CancellationToken cancellationToken)
         {
             var parent = Path.GetDirectoryName(targetRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             if (string.IsNullOrWhiteSpace(parent))
@@ -237,44 +301,30 @@ namespace NvdaAddonSync
                 var manifest = "NVDA Sync portable program-file backup" + Environment.NewLine +
                     "Target: " + targetRoot + Environment.NewLine +
                     "Created: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine +
-                    "Excluded: userConfig, Settings, Logs, Backups" + Environment.NewLine;
+                    "Excluded: userConfig, Settings, Logs, Backups, add-on caches, linked folders and restricted systemConfig folders" + Environment.NewLine;
                 var manifestEntry = archive.CreateEntry("NVDASync-backup-manifest.txt", CompressionLevel.Optimal);
                 using (var writer = new StreamWriter(manifestEntry.Open(), new UTF8Encoding(false)))
                 {
                     writer.Write(manifest);
                 }
 
-                foreach (var file in Directory.EnumerateFiles(targetRoot, "*", SearchOption.AllDirectories))
+                foreach (var relative in plan.Backup)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (IsProtectedRootPath(targetRoot, file))
-                    {
-                        continue;
-                    }
-                    var relative = GetRelativePath(targetRoot, file);
-                    archive.CreateEntryFromFile(file, relative, CompressionLevel.Optimal);
+                    archive.CreateEntryFromFile(Path.Combine(targetRoot, relative), relative, CompressionLevel.Optimal);
                 }
             }
             return backupPath;
         }
 
-        private static void CopyProgramFiles(string sourceRoot, string targetRoot, PortableNvdaUpdateResult result, CancellationToken cancellationToken)
+        private static void CopyProgramFiles(string sourceRoot, string targetRoot, ProgramUpdatePlan plan, PortableNvdaUpdateResult result, CancellationToken cancellationToken)
         {
-            foreach (var file in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+            foreach (var relative in plan.Copy)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (IsProtectedRootPath(sourceRoot, file))
-                {
-                    continue;
-                }
-                var relative = GetRelativePath(sourceRoot, file);
+                var file = Path.Combine(sourceRoot, relative);
                 var targetFile = Path.Combine(targetRoot, relative);
                 var existed = File.Exists(targetFile);
-                if (existed && !NeedsCopy(file, targetFile))
-                {
-                    result.FilesSkipped++;
-                    continue;
-                }
                 Directory.CreateDirectory(Path.GetDirectoryName(targetFile));
                 var tempPath = targetFile + ".nvda-sync.tmp";
                 File.Copy(file, tempPath, true);
@@ -298,21 +348,12 @@ namespace NvdaAddonSync
             }
         }
 
-        private static void DeleteStaleProgramFiles(string sourceRoot, string targetRoot, PortableNvdaUpdateResult result, CancellationToken cancellationToken)
+        private static void DeleteStaleProgramFiles(string targetRoot, ProgramUpdatePlan plan, PortableNvdaUpdateResult result, CancellationToken cancellationToken)
         {
-            foreach (var targetFile in Directory.EnumerateFiles(targetRoot, "*", SearchOption.AllDirectories))
+            foreach (var relative in plan.Delete)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (IsProtectedRootPath(targetRoot, targetFile))
-                {
-                    continue;
-                }
-                var relative = GetRelativePath(targetRoot, targetFile);
-                var sourceFile = Path.Combine(sourceRoot, relative);
-                if (File.Exists(sourceFile))
-                {
-                    continue;
-                }
+                var targetFile = Path.Combine(targetRoot, relative);
                 try
                 {
                     File.SetAttributes(targetFile, FileAttributes.Normal);
@@ -328,22 +369,12 @@ namespace NvdaAddonSync
             }
         }
 
-        private static void DeleteEmptyProgramDirectories(string sourceRoot, string targetRoot, PortableNvdaUpdateResult result, CancellationToken cancellationToken)
+        private static void DeleteEmptyProgramDirectories(string targetRoot, ProgramUpdatePlan plan, PortableNvdaUpdateResult result, CancellationToken cancellationToken)
         {
-            var directories = new List<string>(Directory.EnumerateDirectories(targetRoot, "*", SearchOption.AllDirectories));
-            directories.Sort((a, b) => b.Length.CompareTo(a.Length));
-            foreach (var directory in directories)
+            foreach (var relative in plan.ObsoleteFolders)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (IsProtectedRootPath(targetRoot, directory))
-                {
-                    continue;
-                }
-                var relative = GetRelativePath(targetRoot, directory);
-                if (Directory.Exists(Path.Combine(sourceRoot, relative)))
-                {
-                    continue;
-                }
+                var directory = Path.Combine(targetRoot, relative);
                 try
                 {
                     if (Directory.GetFileSystemEntries(directory).Length == 0)
@@ -398,12 +429,6 @@ namespace NvdaAddonSync
             }
         }
 
-        private static bool IsProtectedRootPath(string root, string path)
-        {
-            var relative = GetRelativePath(root, path);
-            var first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-            return ProtectedRootFolders.Contains(first);
-        }
 
         private static bool IsTargetAvailable(string target)
         {
@@ -452,13 +477,6 @@ namespace NvdaAddonSync
             return possibleChild.StartsWith(parent, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string GetRelativePath(string root, string path)
-        {
-            var rootUri = new Uri(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar);
-            var pathUri = new Uri(path);
-            var relative = Uri.UnescapeDataString(rootUri.MakeRelativeUri(pathUri).ToString());
-            return relative.Replace('/', Path.DirectorySeparatorChar);
-        }
 
         private static void Log(string message)
         {
