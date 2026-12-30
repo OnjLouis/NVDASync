@@ -30,6 +30,7 @@ namespace NvdaAddonSync
             "userConfig",
             "Settings",
             "Logs",
+            "Backup",
             "Backups"
         };
 

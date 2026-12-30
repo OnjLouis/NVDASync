@@ -167,6 +167,46 @@ namespace NvdaAddonSync
             return result;
         }
 
+        public static Dictionary<string, string> Review(string folder, IEnumerable<string> sectionNames,
+            IEnumerable<string> configuredFolders)
+        {
+            var local = Classify(folder, sectionNames);
+            var candidates = local.OrphanCandidateSectionNames();
+            var notes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var unavailable = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { folder };
+            if (!local.AddonScanComplete) unavailable.Add(folder);
+            foreach (var path in configuredFolders)
+            {
+                string other;
+                try
+                {
+                    other = SyncEngine.ResolveNvdaConfigDirectory(path, "NVDA folder", true);
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                        ex is InvalidOperationException || ex is NotSupportedException)) throw;
+                    unavailable.Add(path);
+                    continue;
+                }
+                if (!seen.Add(other)) continue;
+                var result = Classify(other, candidates);
+                if (!result.AddonScanComplete) unavailable.Add(other);
+                foreach (var name in result.AddonSectionNames())
+                    notes[name] = "No match here. Matching add-on in " + other;
+            }
+            foreach (var name in candidates)
+            {
+                if (notes.ContainsKey(name)) continue;
+                notes[name] = unavailable.Count == 0
+                    ? "No match in the checked copies. Ownership unknown."
+                    : "Ownership unknown. Some copies were unavailable or could not be fully checked: " +
+                        string.Join(", ", unavailable);
+            }
+            return notes;
+        }
+
         private static HashSet<string> DiscoverAddonSectionNames(string nvdaConfigDirectory, ref bool scanComplete)
         {
             var sections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -193,6 +233,7 @@ namespace NvdaAddonSync
                     var manifestPath = Path.Combine(addonDirectory, "manifest.ini");
                     if (!File.Exists(manifestPath))
                     {
+                        scanComplete = false;
                         continue;
                     }
                     var addonIdentities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

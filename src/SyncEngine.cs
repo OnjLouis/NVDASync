@@ -442,6 +442,8 @@ namespace NvdaAddonSync
 
         private static readonly HashSet<string> MachineLocalRootDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
+            "Backup",
+            "Backups",
             "addonStore",
             "addonUpdates",
             "updates"

@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace NvdaAddonSync
@@ -12,6 +13,7 @@ namespace NvdaAddonSync
     internal sealed class IniSectionManagerForm : Form
     {
         private readonly AppSettings settings;
+        private Dictionary<string, string> reviewNotes;
         private readonly string targetFileName;
         private readonly string backupNameExample;
         private readonly ComboBox sourceComboBox;
@@ -145,10 +147,10 @@ namespace NvdaAddonSync
             if (string.Equals(this.targetFileName, "nvda.ini", StringComparison.OrdinalIgnoreCase))
             {
                 var selectAddonSectionsButton = new Button();
-                selectAddonSectionsButton.Text = "&Select orphaned add-on sections";
+                selectAddonSectionsButton.Text = "&Scan for possible leftovers";
                 selectAddonSectionsButton.AutoSize = true;
-                selectAddonSectionsButton.AccessibleDescription = "Checks non-NVDA sections that cannot be tied to an add-on currently present in the selected NVDA folder.";
-                selectAddonSectionsButton.Click += delegate { SelectOrphanedAddonSections(); };
+                selectAddonSectionsButton.AccessibleDescription = "Checks configured NVDA copies and reports possible leftovers without selecting any for removal.";
+                selectAddonSectionsButton.Click += delegate { ReviewAddonSections(); };
                 actionsPanel.Controls.Add(selectAddonSectionsButton);
                 ReviewSelection.FocusOnSelectAll(sectionsListBox, selectAddonSectionsButton);
             }
@@ -379,6 +381,7 @@ namespace NvdaAddonSync
 
         private void ClearSections()
         {
+            reviewNotes = null;
             sectionsListBox.Items.Clear();
             selectedSectionsListBox.Items.Clear();
             if (selectAllGestures != null)
@@ -441,6 +444,9 @@ namespace NvdaAddonSync
                 if (string.Equals(section.Name, selectedName, StringComparison.Ordinal))
                 {
                     previewTextBox.Text = string.Join(currentParseResult.LineEnding, section.RawLines.ToArray());
+                    string note;
+                    if (reviewNotes != null && reviewNotes.TryGetValue(selectedName, out note))
+                        previewTextBox.Text = note + Environment.NewLine + Environment.NewLine + previewTextBox.Text;
                     previewTextBox.SelectionStart = 0;
                     previewTextBox.SelectionLength = 0;
                     return;
@@ -498,7 +504,7 @@ namespace NvdaAddonSync
             UpdatePreview(selectedName);
         }
 
-        private void SelectOrphanedAddonSections()
+        private async void ReviewAddonSections()
         {
             if (currentParseResult == null || string.IsNullOrWhiteSpace(currentFolder))
             {
@@ -511,44 +517,46 @@ namespace NvdaAddonSync
             {
                 sectionNames.Add(section.Name);
             }
-            var classification = AddonIniSectionClassifier.Classify(currentFolder, sectionNames);
-            if (!classification.AddonScanComplete)
+            var folders = new List<string>();
+            if (!string.IsNullOrWhiteSpace(settings.PrimaryFolder)) folders.Add(settings.PrimaryFolder);
+            foreach (var profile in settings.SecondaryFolderProfiles)
             {
-                for (var index = 0; index < sectionsListBox.Items.Count; index++)
-                {
-                    sectionsListBox.SetItemChecked(index, false);
-                }
-                RefreshSelectedSections();
-                AddLog("Could not inspect every current add-on safely. No sections were selected; review them manually.");
-                FocusLog();
+                if (profile != null && !string.IsNullOrWhiteSpace(profile.Path)) folders.Add(profile.Path);
+            }
+            var folder = currentFolder;
+            var parsed = currentParseResult;
+            AddLog("Checking configured NVDA folders...");
+            try
+            {
+                var notes = await Task.Run(() => AddonIniSectionClassifier.Review(folder, sectionNames, folders));
+                if (IsDisposed || parsed != currentParseResult) return;
+                reviewNotes = notes;
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) AddLog("Unable to complete the scan: " + ex.Message);
                 return;
             }
-            var orphanCandidates = classification.OrphanCandidateSectionNames();
             var firstSelectedIndex = -1;
             for (var index = 0; index < sectionsListBox.Items.Count; index++)
             {
                 var sectionName = Convert.ToString(sectionsListBox.Items[index]);
-                var shouldCheck = orphanCandidates.Contains(sectionName);
-                sectionsListBox.SetItemChecked(index, shouldCheck);
-                if (shouldCheck && firstSelectedIndex < 0)
+                sectionsListBox.SetItemChecked(index, false);
+                if (reviewNotes.ContainsKey(sectionName) && firstSelectedIndex < 0)
                 {
                     firstSelectedIndex = index;
                 }
             }
             RefreshSelectedSections();
 
-            var installedAddonCount = classification.Count(IniSectionOwner.Addon);
-            var coreCount = classification.Count(IniSectionOwner.NvdaCore);
-            var orphanCount = classification.Count(IniSectionOwner.Unknown);
-            AddLog("Selected " + orphanCount + " possible orphaned add-on section(s).");
-            AddLog("Left " + installedAddonCount + " current add-on section(s) and " + coreCount + " NVDA section(s) unchecked.");
-            AddLog("Review the checked sections before deleting, copying, or moving them.");
+            AddLog("Sections without a local match: " + reviewNotes.Count + ". Nothing checked.");
+            foreach (var entry in reviewNotes) AddLog(entry.Key + ": " + entry.Value);
 
             if (firstSelectedIndex >= 0)
             {
                 sectionsListBox.SelectedIndex = firstSelectedIndex;
-                UpdatePreview();
             }
+            UpdatePreview();
             if (sectionsListBox.CanFocus)
             {
                 sectionsListBox.Focus();

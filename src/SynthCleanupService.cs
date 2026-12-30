@@ -20,16 +20,17 @@ namespace NvdaAddonSync
         public string Snapshot;
         public int Start;
         public int Length;
+        public bool ShowSettingsLabel;
 
         public override string ToString()
         {
             return IsFolder
                 ? string.Format("{0}, voice folder, {1}, {2:N0} {3}", Name, DisplaySize.Format(Bytes), FileCount, FileCount == 1 ? "file" : "files")
-                : Name;
+                : ShowSettingsLabel ? Name + ", settings" : Name;
         }
     }
 
-    internal static class SynthCleanupService
+    internal static partial class SynthCleanupService
     {
         private static readonly Dictionary<string, string> Stores = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -113,9 +114,10 @@ namespace NvdaAddonSync
         }
 
         // Record exact character spans, including nested voice settings, without reformatting the INI.
-        private static void InspectIni(string text, HashSet<string> keep, List<SynthCleanupItem> items)
+        private static int InspectIni(string text, HashSet<string> keep, List<SynthCleanupItem> items)
         {
             var speech = false;
+            var insertAt = -1;
             var depth = 0;
             SynthCleanupItem current = null;
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -156,7 +158,10 @@ namespace NvdaAddonSync
                     }
                     if (depth == 1)
                     {
+                        if (speech) insertAt = line.Index;
                         speech = name.Equals("speech", StringComparison.OrdinalIgnoreCase);
+                        if (speech && insertAt >= 0)
+                            throw new InvalidOperationException("Repeated speech section.");
                     }
                     else if (speech && depth == 2 && items != null)
                     {
@@ -191,6 +196,7 @@ namespace NvdaAddonSync
                     item.Snapshot = text.Substring(item.Start, item.Length);
                 }
             }
+            return speech ? text.Length : insertAt;
         }
 
         private static void InspectStore(DirectoryInfo directory, SynthCleanupItem item, StringBuilder snapshot)
@@ -348,6 +354,7 @@ namespace NvdaAddonSync
                 if (updated != text)
                 {
                     File.WriteAllText(temporary, updated, Utf8);
+                    WriteRecoveryList(recovery, text, changes);
                 }
                 foreach (var item in changes.Where(i => i.IsFolder))
                 {
@@ -376,6 +383,8 @@ namespace NvdaAddonSync
                 try
                 {
                     File.Delete(temporary);
+                    if (!File.Exists(Path.Combine(recovery, "nvda.ini")))
+                        File.Delete(Path.Combine(recovery, RecoveryList));
                     if (errors.Count == 1 && !Directory.EnumerateFileSystemEntries(recovery).Any())
                     {
                         Directory.Delete(recovery);

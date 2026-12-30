@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -417,6 +418,11 @@ namespace NvdaAddonSync
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
+            if (RecoveryInProgress())
+            {
+                e.Cancel = true;
+                return;
+            }
             SaveSettingsFromControls();
             CancelSync();
             trayIcon.Visible = false;
@@ -1187,7 +1193,8 @@ namespace NvdaAddonSync
 
         private void OpenSynthCleanup()
         {
-            using (var dialog = new SynthCleanupForm(GetPrimaryFolder(), GetSecondaryFolders(), () => syncing, AddLog))
+            using (var dialog = new SynthCleanupForm(GetPrimaryFolder(), GetSecondaryFolders(), () => syncing, AddLog,
+                () => settings.AutoSync))
             {
                 dialog.ShowDialog(this);
             }
@@ -1348,6 +1355,11 @@ namespace NvdaAddonSync
             logTextBox.SelectionLength = 0;
         }
 
+        private static bool RecoveryInProgress()
+        {
+            return Application.OpenForms.OfType<SynthRecoveryForm>().Any(form => form.IsRestoring);
+        }
+
         private async void SyncNow(
             string reason,
             bool automaticRequest = false,
@@ -1356,6 +1368,11 @@ namespace NvdaAddonSync
             Dictionary<string, List<AutomaticSyncChange>> automaticTargetChanges = null,
             HashSet<string> fullConfigReconciliationTargets = null)
         {
+            if (RecoveryInProgress())
+            {
+                AddLog("Finish restoring items before syncing.");
+                return;
+            }
             if (syncing)
             {
                 AddLog("Sync already running.");
@@ -1719,6 +1736,11 @@ namespace NvdaAddonSync
 
         private async void InstallLocalAddons()
         {
+            if (RecoveryInProgress())
+            {
+                AddLog("Finish restoring items before installing add-ons.");
+                return;
+            }
             if (syncing)
             {
                 AddLog("Sync already running.");
@@ -1995,6 +2017,11 @@ namespace NvdaAddonSync
 
         private void ToggleAutomaticSync()
         {
+            if (RecoveryInProgress())
+            {
+                AddLog("Finish restoring items before enabling automatic sync.");
+                return;
+            }
             settings.AutoSync = !settings.AutoSync;
             settings.Save();
             if (openPreferencesDialog != null && !openPreferencesDialog.IsDisposed)

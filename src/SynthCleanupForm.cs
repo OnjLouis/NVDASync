@@ -17,13 +17,17 @@ namespace NvdaAddonSync
         private readonly TextBox details = new TextBox();
         private readonly Button remove = new Button();
         private readonly Button recovery = new Button();
+        private readonly Button restore = new Button();
+        private readonly Func<bool> autoSync;
         private readonly Func<bool> syncBusy;
         private readonly Action<string> log;
         private string folder;
 
-        public SynthCleanupForm(string primary, IEnumerable<string> secondaries, Func<bool> syncBusy, Action<string> log)
+        public SynthCleanupForm(string primary, IEnumerable<string> secondaries, Func<bool> syncBusy, Action<string> log,
+            Func<bool> autoSync = null)
         {
             this.syncBusy = syncBusy;
+            this.autoSync = autoSync ?? (() => false);
             this.log = log;
             Text = "Clean up synthesizers and voice data";
             StartPosition = FormStartPosition.CenterParent;
@@ -89,6 +93,17 @@ namespace NvdaAddonSync
             remove.Enabled = false;
             remove.Click += delegate { MoveChecked(); };
             buttons.Controls.Add(remove);
+            restore.Text = "Res&tore items...";
+            restore.AutoSize = true;
+            restore.Enabled = false;
+            restore.Click += delegate
+            {
+                using (var dialog = new SynthRecoveryForm(folder, syncBusy, this.autoSync, log))
+                    dialog.ShowDialog(this);
+                RefreshChoices();
+                restore.Focus();
+            };
+            buttons.Controls.Add(restore);
             recovery.Text = "&Open recovery folder";
             recovery.AutoSize = true;
             recovery.Click += delegate { OpenRecovery(); };
@@ -101,7 +116,8 @@ namespace NvdaAddonSync
             {
                 e.Handled = true;
                 var help = location.Focused ? "Select a primary or secondary NVDA folder. Changing the location clears your checks."
-                    : recovery.Focused ? "Each dated folder holds the previous nvda.ini or moved folders. Close NVDA before restoring files to the original location."
+                    : restore.Focused ? "Pause automatic sync first. Choose a dated backup and check the settings or voice folders to restore. Existing items are never replaced."
+                    : recovery.Focused ? "Open the dated backups in Explorer. Use Restore items for individual settings or voice folders."
                     : remove.Focused ? "Press Tab at the confirmation to review the selected items. Changing live settings also needs permission to restart NVDA."
                     : "Space toggles one item. Ctrl+A from the list focuses Select all. Press Space there or use Alt+A to check or clear all settings and voice folders in this location. Alt+I returns to the list. Review each item before moving it.";
                 MessageBox.Show(this, help, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -128,11 +144,13 @@ namespace NvdaAddonSync
             selectAll.Checked = false;
             remove.Enabled = false;
             recovery.Enabled = false;
+            restore.Enabled = false;
             folder = null;
             try
             {
                 folder = SyncEngine.ResolveNvdaConfigDirectory(locations[location.SelectedIndex], "NVDA folder", true);
                 recovery.Enabled = Directory.Exists(SynthCleanupService.RecoveryRoot(folder));
+                restore.Enabled = recovery.Enabled;
                 var items = SynthCleanupService.Scan(folder);
                 foreach (var item in items.OrderByDescending(i => i.IsFolder).ThenBy(i => i.Name))
                 {
